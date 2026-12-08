@@ -17,6 +17,9 @@ import requests
 from singer_sdk.exceptions import ConfigValidationError
 
 from tap_massive.option_streams import (
+    OptionsExposureByExpirationStream,
+    OptionsExposureByStrikeStream,
+    OptionsExposureByUnderlyingStream,
     OptionsGreeksStream,
     OptionsOpenInterestByContractStream,
     OptionsOpenInterestByUnderlyingStream,
@@ -30,6 +33,9 @@ STREAMS = [
     OptionsOpenInterestByContractStream,
     OptionsOpenInterestByUnderlyingStream,
     OptionsGreeksStream,
+    OptionsExposureByUnderlyingStream,
+    OptionsExposureByStrikeStream,
+    OptionsExposureByExpirationStream,
 ]
 START, REACHED = "2025-02-18", "2026-01-22"
 

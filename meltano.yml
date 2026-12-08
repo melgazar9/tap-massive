@@ -142,6 +142,9 @@ plugins:
       - options_open_interest_by_contract.*
       - options_open_interest_by_underlying.*
       - options_greeks.*
+      - options_exposure_by_underlying.*
+      - options_exposure_by_strike.*
+      - options_exposure_by_expiration.*
       - options_admin_messages.*
 #      - options_last_trade.*
       - options_contract_snapshot.*
@@ -1330,6 +1333,24 @@ plugins:
           limit: 50000
 
       options_greeks:
+        query_params:
+          date__gte: "2025-02-18"
+          sort: date.asc
+          limit: 50000
+
+      options_exposure_by_underlying:
+        query_params:
+          date__gte: "2025-02-18"
+          sort: date.asc
+          limit: 50000
+
+      options_exposure_by_strike:
+        query_params:
+          date__gte: "2025-02-18"
+          sort: date.asc
+          limit: 50000
+
+      options_exposure_by_expiration:
         query_params:
           date__gte: "2025-02-18"
           sort: date.asc

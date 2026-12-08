@@ -755,6 +755,77 @@ class OptionsGreeksStream(_OptionsDailyAnalyticsStream):
     ).to_dict()
 
 
+# Shared by the /options/v1/analytics/{underlying,strike,expiration} Exposure endpoints.
+# Only standard 100-share contracts count; exposure fields are null when no contract
+# in the group has greeks.
+OPTIONS_EXPOSURE_PROPERTIES = (
+    th.Property("underlying_ticker", th.StringType),
+    th.Property("date", th.DateType),
+    th.Property("underlying_price", th.NumberType),
+    th.Property("open_interest", th.IntegerType),
+    th.Property("open_interest_calls", th.IntegerType),
+    th.Property("open_interest_puts", th.IntegerType),
+    th.Property("open_interest_with_greeks", th.IntegerType),
+    th.Property("excluded_open_interest", th.IntegerType),
+    th.Property("delta_exposure", th.NumberType),
+    th.Property("gamma_exposure", th.NumberType),
+    th.Property("gamma_exposure_calls", th.NumberType),
+    th.Property("gamma_exposure_puts", th.NumberType),
+)
+
+
+class OptionsExposureByUnderlyingStream(_OptionsDailyAnalyticsStream):
+    """Daily dealer exposure per underlying (/options/v1/analytics/underlying).
+
+    Rolled up across every root and expiration. One row per underlying per trading day.
+    """
+
+    name = "options_exposure_by_underlying"
+    primary_keys = ["underlying_ticker", "date"]
+    _url_path = "/options/v1/analytics/underlying"
+
+    schema = th.PropertiesList(
+        *OPTIONS_EXPOSURE_PROPERTIES,
+        th.Property("call_wall", th.NumberType),
+        th.Property("put_wall", th.NumberType),
+        th.Property("gamma_flip", th.NumberType),
+        th.Property("put_call_ratio", th.NumberType),
+    ).to_dict()
+
+
+class OptionsExposureByStrikeStream(_OptionsDailyAnalyticsStream):
+    """Daily dealer exposure per underlying and strike (/options/v1/analytics/strike).
+
+    Summed across every expiration. One row per underlying, strike and trading day.
+    """
+
+    name = "options_exposure_by_strike"
+    primary_keys = ["underlying_ticker", "date", "strike_price"]
+    _url_path = "/options/v1/analytics/strike"
+
+    schema = th.PropertiesList(
+        *OPTIONS_EXPOSURE_PROPERTIES,
+        th.Property("strike_price", th.NumberType),
+    ).to_dict()
+
+
+class OptionsExposureByExpirationStream(_OptionsDailyAnalyticsStream):
+    """Daily dealer exposure and max pain per expiration (/options/v1/analytics/expiration).
+
+    One row per underlying, expiration date and trading day.
+    """
+
+    name = "options_exposure_by_expiration"
+    primary_keys = ["underlying_ticker", "date", "expiration_date"]
+    _url_path = "/options/v1/analytics/expiration"
+
+    schema = th.PropertiesList(
+        *OPTIONS_EXPOSURE_PROPERTIES,
+        th.Property("expiration_date", th.DateType),
+        th.Property("max_pain", th.NumberType),
+    ).to_dict()
+
+
 class OptionsExchangesStream(BaseExchangesStream):
     """Options-specific exchanges."""
 
