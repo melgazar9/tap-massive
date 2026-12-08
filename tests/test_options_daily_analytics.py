@@ -44,9 +44,17 @@ def _one_day_page(stream_cls) -> list[dict]:
     """A first page long enough to pass the SDK's STATE checkpoint, all one trading day."""
     key = stream_cls.primary_keys[0]
     return [
-        {key: f"ROW{i}", "date": REACHED}
+        {key: f"ROW{i}", "date": REACHED, **_exposure_dimension(stream_cls)}
         for i in range(stream_cls.STATE_MSG_FREQUENCY + 1)
     ]
+
+
+def _exposure_dimension(stream_cls):
+    if stream_cls is OptionsExposureByStrikeStream:
+        return {"strike_price": 270}
+    if stream_cls is OptionsExposureByExpirationStream:
+        return {"expiration_date": "2026-02-20"}
+    return {}
 
 
 @pytest.mark.parametrize("stream_cls", STREAMS)
@@ -71,6 +79,137 @@ def test_a_backfill_cut_off_mid_stream_resumes_from_the_last_day_read(stream_cls
     ]
     saved = states[-1]["bookmarks"][stream_cls.name]["replication_key_value"]
     assert saved == REACHED
+
+    unread = {
+        stream_cls.primary_keys[0]: "AAPL",
+        "date": REACHED,
+        **_exposure_dimension(stream_cls),
+    }
+    resumed = LocalPages(stream_cls, [unread], (200, {"results": []}), state=states[-1])
+    with LocalMassive(resumed.respond) as server:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            resumed.stream(server).sync(None)
+    records = [
+        m["record"]
+        for m in map(json.loads, out.getvalue().splitlines())
+        if m["type"] == "RECORD"
+    ]
+    assert records == [unread]
+    assert parse_qs(urlparse(server.paths[0]).query)["date.gte"] == [REACHED]
+    assert "date.gte" not in parse_qs(urlparse(server.paths[1]).query)
+
+
+def _stream_with_config(stream_cls, server, query_params, state=None, **settings):
+    config = {
+        "api_key": "test",
+        "base_url": server.url,
+        stream_cls.name: {"query_params": query_params, **settings},
+    }
+    with mock.patch.object(
+        TapMassive, "discover_streams", lambda tap: [stream_cls(tap)]
+    ):
+        return TapMassive(config=config, state=state).streams[stream_cls.name]
+
+
+def test_date_loop_starts_on_the_checkpoint_day():
+    cls = OptionsExposureByStrikeStream
+    state = {
+        "bookmarks": {
+            cls.name: {"replication_key": "date", "replication_key_value": REACHED}
+        }
+    }
+    with LocalMassive(lambda path: (200, {"results": []})) as server:
+        stream = _stream_with_config(
+            cls,
+            server,
+            {"date": "2026-01-20", "date__lte": REACHED},
+            state,
+            other_params={"loop_over_dates_gte_date": True},
+        )
+        list(stream.get_records(None))
+    assert [parse_qs(urlparse(path).query)["date"] for path in server.paths] == [
+        [REACHED]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("checkpoint", "expected_days"),
+    [
+        (None, ["2026-01-21", REACHED]),
+        ("2026-01-20", ["2026-01-21", REACHED]),
+        (REACHED, [REACHED]),
+    ],
+)
+def test_exclusive_start_applies_to_configured_day_only(checkpoint, expected_days):
+    cls = OptionsExposureByStrikeStream
+    days = ["2026-01-20", "2026-01-21", REACHED]
+
+    def respond(path):
+        params = parse_qs(urlparse(path).query)
+        rows = [
+            {"underlying_ticker": "AAPL", "date": day, "strike_price": strike}
+            for day in days
+            for strike in (270, 275)
+            if day > params.get("date.gt", [""])[0]
+            and day >= params.get("date.gte", [""])[0]
+        ]
+        return 200, {"results": rows}
+
+    state = (
+        {
+            "bookmarks": {
+                cls.name: {
+                    "replication_key": "date",
+                    "replication_key_value": checkpoint,
+                }
+            }
+        }
+        if checkpoint
+        else {}
+    )
+    with LocalMassive(respond) as server:
+        stream = _stream_with_config(cls, server, {"date__gt": days[0]}, state)
+        records = list(stream.get_records(None))
+    assert [(r["date"], r["strike_price"]) for r in records] == [
+        (day, strike) for day in expected_days for strike in (270, 275)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stream_cls", "dimension"),
+    [
+        (OptionsExposureByUnderlyingStream, {}),
+        (OptionsExposureByStrikeStream, {"strike_price": 270}),
+        (OptionsExposureByExpirationStream, {"expiration_date": "2026-02-20"}),
+    ],
+)
+def test_projected_exposure_records_keep_their_complete_key(stream_cls, dimension):
+    row = {
+        "date": REACHED,
+        "underlying_ticker": "AAPL",
+        **dimension,
+        "gamma_exposure": 125,
+        "open_interest": 300,
+    }
+
+    def respond(path):
+        fields = parse_qs(urlparse(path).query)["fields"][0].split(",")
+        return 200, {"results": [{key: row[key] for key in fields}]}
+
+    with LocalMassive(respond) as server:
+        stream = _stream_with_config(
+            stream_cls, server, {"fields": "gamma_exposure,underlying_ticker"}
+        )
+        records = list(stream.get_records(None))
+    assert records == [
+        {
+            "date": REACHED,
+            "underlying_ticker": "AAPL",
+            **dimension,
+            "gamma_exposure": 125,
+        }
+    ]
 
 
 @pytest.mark.parametrize("stream_cls", STREAMS)

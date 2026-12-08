@@ -668,6 +668,51 @@ class _OptionsDailyAnalyticsStream(MassiveRestStream):
             raise ConfigValidationError(
                 f"Stream {self.name} must sort by '{self._required_sort}', got '{sort}'."
             )
+        fields = self.query_params.get("fields")
+        if fields is not None:
+            if not isinstance(fields, str):
+                raise ConfigValidationError(
+                    f"Stream {self.name} expects fields as a comma-separated string."
+                )
+            selected = [field.strip() for field in fields.split(",") if field.strip()]
+            if selected:
+                self.query_params["fields"] = ",".join(
+                    dict.fromkeys([*selected, *self.primary_keys])
+                )
+            else:
+                self.query_params.pop("fields")
+
+    def _update_query_path_params_with_state(
+        self,
+        context: Context,
+        query_params: dict,
+        path_params: dict,
+        pop_timestamp: bool = False,
+    ) -> tuple[dict, dict]:
+        if (
+            pop_timestamp
+            or self._cfg_starting_timestamp_key in ("date.gte", "date.gt")
+            or self.other_params.get("loop_over_dates_gte_date")
+        ):
+            return super()._update_query_path_params_with_state(
+                context, query_params, path_params, pop_timestamp=pop_timestamp
+            )
+        # A bookmark still constrains requests with no configured lower bound.
+        if self._state_replication_value(context) or self.config.get("start_date"):
+            start = self.get_starting_timestamp(context)
+            if start is not None:
+                query_params["date.gte"] = start.date().isoformat()
+        return query_params, path_params
+
+    def normalize_date_params(self, params: dict, force_date: bool = False) -> None:
+        super().normalize_date_params(params, force_date)
+        # Once the bookmark moves past the configured exclusion, replay that
+        # day: the last checkpoint may fall between two strikes.
+        if self._cfg_starting_timestamp_key == "date.gt" and "date.gt" in params:
+            excluded = self.safe_parse_datetime(self._cfg_starting_timestamp_value)
+            if params["date.gt"] > excluded.date().isoformat():
+                params["date.gte"] = max(params.get("date.gte", ""), params["date.gt"])
+                del params["date.gt"]
 
     def get_url(self, context: Context = None) -> str:
         return f"{self.url_base}{self._url_path}"

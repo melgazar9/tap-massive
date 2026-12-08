@@ -142,9 +142,10 @@ plugins:
       - options_open_interest_by_contract.*
       - options_open_interest_by_underlying.*
       - options_greeks.*
-      - options_exposure_by_underlying.*
-      - options_exposure_by_strike.*
-      - options_exposure_by_expiration.*
+      # Opt in with Options Advanced or the Exposure Analytics business add-on.
+#      - options_exposure_by_underlying.*
+#      - options_exposure_by_strike.*
+#      - options_exposure_by_expiration.*
       - options_admin_messages.*
 #      - options_last_trade.*
       - options_contract_snapshot.*
