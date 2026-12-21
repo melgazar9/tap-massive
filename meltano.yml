@@ -247,11 +247,14 @@ plugins:
       - benzinga_analyst_insights.*
       - benzinga_analyst_ratings.*
       - benzinga_bulls_bears_say.*
+      - benzinga_calls.*
       - benzinga_consensus_ratings.*
       - benzinga_corporate_guidance.*
       - benzinga_earnings.*
       - benzinga_firm_details.*
+      - benzinga_live_transcripts.*
       - benzinga_news.*
+      - benzinga_transcripts.*
 
       # --- TMX ---
       - tmx_corporate_events.*
@@ -2225,6 +2228,13 @@ plugins:
           sort: last_updated.asc
           limit: 5000
 
+      benzinga_calls:
+        query_params:
+          last_updated__gte: "2025-01-01"
+          last_updated__lte: "2025-06-01"
+          sort: last_updated.asc
+          limit: 1000
+
       benzinga_consensus_ratings:
         query_params:
           limit: 50000
@@ -2250,12 +2260,26 @@ plugins:
           sort: name.asc
           limit: 50000
 
+      # Live transcripts are retained by the API for only 48 hours after a call,
+      # so no historical window is set; start_date / state drive last_updated.gte.
+      benzinga_live_transcripts:
+        query_params:
+          sort: last_updated.asc
+          limit: 1000
+
       benzinga_news:
         query_params:
           published__gte: "2025-01-01"
           published__lte: "2025-06-01"
           sort: published.asc
           limit: 50000
+
+      benzinga_transcripts:
+        query_params:
+          last_updated__gte: "2025-01-01"
+          last_updated__lte: "2025-06-01"
+          sort: last_updated.asc
+          limit: 100
 
       # --- TMX ---
       tmx_corporate_events:

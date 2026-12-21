@@ -6,6 +6,7 @@ from singer_sdk import typing as th
 from singer_sdk.helpers.types import Context, Record
 
 from tap_massive.client import MassiveRestStream, OptionalTickerPartitionStream
+from tap_massive.utils import generate_surrogate_key
 
 # --- FULL_TABLE Streams ---
 
@@ -316,3 +317,169 @@ class BenzingaNewsStream(MassiveRestStream):
 
     def get_url(self, context: Context = None):
         return f"{self.url_base}/benzinga/v2/news"
+
+
+# --- Earnings / Conference Call Streams (replication key: last_updated) ---
+
+# Call metadata shared by the calls and transcripts endpoints.
+_CALL_PROPERTIES = (
+    th.Property("benzinga_call_id", th.StringType),
+    th.Property("call_title", th.StringType),
+    th.Property("company_name", th.StringType),
+    th.Property("created", th.DateTimeType),
+    th.Property("description", th.StringType),
+    th.Property("duration", th.IntegerType),
+    th.Property("end_time", th.DateTimeType),
+    th.Property("exchange", th.StringType),
+    th.Property("fiscal_period", th.StringType),
+    th.Property("fiscal_year", th.IntegerType),
+    th.Property("headline", th.StringType),
+    th.Property("last_updated", th.DateTimeType),
+    th.Property("start_time", th.DateTimeType),
+    th.Property("status", th.StringType),
+    th.Property("ticker", th.StringType),
+    th.Property("webcast_url", th.StringType),
+)
+
+
+class BenzingaCallStream(MassiveRestStream):
+    """Base for Benzinga call/transcript streams, incremental on last_updated.
+
+    last_updated is when Massive received a version of the row; a newer version
+    (growing live transcript, final transcript, correction) gets a later value.
+    """
+
+    replication_key = "last_updated"
+    replication_method = "INCREMENTAL"
+    is_timestamp_replication_key = True
+
+    _use_cached_tickers_default = False
+
+    endpoint = ""
+
+    def get_url(self, context: Context = None):
+        return f"{self.url_base}/benzinga/v1/{self.endpoint}"
+
+
+class BenzingaCallsStream(BenzingaCallStream):
+    """Benzinga Earnings and Conference Calls Stream (latest version per call)."""
+
+    name = "benzinga_calls"
+    endpoint = "calls"
+
+    primary_keys = ["benzinga_call_id"]
+
+    schema = th.PropertiesList(*_CALL_PROPERTIES).to_dict()
+
+
+class BenzingaTranscriptsStream(BenzingaCallStream):
+    """Benzinga Earnings Call Transcripts Stream.
+
+    Returns the latest transcript per call and transcription mode: when both live and
+    non_live transcripts exist they are separate results. transcription_mode is nullable,
+    so it is coerced to "" to keep the composite primary key non-null.
+    """
+
+    name = "benzinga_transcripts"
+    endpoint = "transcripts"
+
+    primary_keys = ["benzinga_call_id", "transcription_mode"]
+
+    schema = th.PropertiesList(
+        *_CALL_PROPERTIES,
+        th.Property("benzinga_transcript_id", th.StringType),
+        th.Property("confidence_score", th.NumberType),
+        th.Property("language", th.StringType),
+        th.Property(
+            "segments",
+            th.ArrayType(
+                th.ObjectType(
+                    th.Property("confidence", th.NumberType),
+                    # API returns millisecond offsets as strings (can be negative).
+                    th.Property("end_time", th.StringType),
+                    th.Property("segment_id", th.IntegerType),
+                    th.Property("sentiment", th.NumberType),
+                    th.Property("speaker", th.StringType),
+                    th.Property("start_time", th.StringType),
+                    th.Property("text", th.StringType),
+                )
+            ),
+        ),
+        th.Property("transcript_text", th.StringType),
+        th.Property("transcription_mode", th.StringType),
+    ).to_dict()
+
+    def post_process(self, row: Record, context: Context | None = None) -> dict | None:
+        row = super().post_process(row, context)
+        if row is None:
+            return None
+        if row.get("transcription_mode") is None:
+            row["transcription_mode"] = ""
+        return row
+
+
+class BenzingaLiveTranscriptsStream(BenzingaCallStream):
+    """Benzinga Live Earnings Call Transcripts Stream (one row per sentence).
+
+    Rows are retained by the API for 48 hours after the call. Besides sentence rows
+    (status in_progress) the endpoint emits start/end marker rows (started,
+    live_completed) with no sentence; the docs do not state which identity fields are
+    populated on markers, so rows key on a surrogate over the identity fields.
+    """
+
+    name = "benzinga_live_transcripts"
+    endpoint = "live-transcripts"
+
+    primary_keys = ["_surrogate_key"]
+
+    _SURROGATE_KEY_FIELDS = (
+        "benzinga_call_id",
+        "benzinga_transcript_id",
+        "status",
+        "sequence",
+    )
+
+    schema = th.PropertiesList(
+        th.Property("_surrogate_key", th.StringType),
+        th.Property("benzinga_call_id", th.StringType),
+        th.Property("benzinga_transcript_id", th.StringType),
+        th.Property("call_start_time", th.DateTimeType),
+        th.Property("call_title", th.StringType),
+        th.Property("company_name", th.StringType),
+        th.Property("confidence_score", th.NumberType),
+        th.Property("created", th.DateTimeType),
+        th.Property("cusip", th.StringType),
+        th.Property("end_offset_ms", th.IntegerType),
+        th.Property("exchange", th.StringType),
+        th.Property("fiscal_period", th.StringType),
+        th.Property("fiscal_year", th.IntegerType),
+        th.Property("isin", th.StringType),
+        th.Property("last_updated", th.DateTimeType),
+        th.Property("sentence", th.StringType),
+        th.Property("sequence", th.IntegerType),
+        th.Property("speaker", th.StringType),
+        th.Property("start_offset_ms", th.IntegerType),
+        th.Property("status", th.StringType),
+        th.Property("ticker", th.StringType),
+        th.Property("transcription_mode", th.StringType),
+        th.Property("webcast_url", th.StringType),
+        th.Property(
+            "words",
+            th.ArrayType(
+                th.ObjectType(
+                    th.Property("confidence", th.NumberType),
+                    th.Property("end", th.IntegerType),
+                    th.Property("start", th.IntegerType),
+                    th.Property("text", th.StringType),
+                )
+            ),
+        ),
+    ).to_dict()
+
+    def post_process(self, row: Record, context: Context | None = None) -> dict | None:
+        row = super().post_process(row, context)
+        if row is None:
+            return None
+        identity = {f: row.get(f) for f in self._SURROGATE_KEY_FIELDS}
+        row["_surrogate_key"] = generate_surrogate_key(identity)
+        return row
