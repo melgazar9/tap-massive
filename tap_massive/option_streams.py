@@ -657,17 +657,12 @@ class _OptionsDailyAnalyticsStream(MassiveRestStream):
     _use_cached_tickers_default = False
     _incremental_timestamp_is_date = True
     _url_path: str
+    # The API defaults to date.desc, which would bookmark the newest day first
+    # and leave every earlier day unread.
     _required_sort = "date.asc"
 
     def __init__(self, tap):
         super().__init__(tap)
-        # The API defaults to date.desc, which would bookmark the newest day first
-        # and leave every earlier day unread.
-        sort = self.query_params.setdefault("sort", self._required_sort)
-        if sort != self._required_sort:
-            raise ConfigValidationError(
-                f"Stream {self.name} must sort by '{self._required_sort}', got '{sort}'."
-            )
         fields = self.query_params.get("fields")
         if fields is not None:
             if not isinstance(fields, str):

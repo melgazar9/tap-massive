@@ -35,6 +35,8 @@ class MassiveRestStream(RESTStream):
     _requires_end_timestamp_in_query_params = False
     _requires_end_timestamp_in_path_params = False
     _ticker_param = "ticker"
+    # The sort the API must be asked for (e.g. "date.asc"): config may omit it, not change it.
+    _required_sort: t.Optional[str] = None
 
     # Subclasses override to control which config sections are checked for select_tickers.
     ticker_selector_keys: tuple[str, ...] = ()
@@ -148,6 +150,13 @@ class MassiveRestStream(RESTStream):
 
         if getattr(self, "_asset_class", None) is not None:
             self.query_params["asset_class"] = self._asset_class
+
+        if self._required_sort is not None:
+            sort = self.query_params.setdefault("sort", self._required_sort)
+            if sort != self._required_sort:
+                raise ConfigValidationError(
+                    f"Stream {self.name} must sort by '{self._required_sort}', got '{sort}'."
+                )
 
     @property
     def authenticator(self) -> MassiveBearerAuth:

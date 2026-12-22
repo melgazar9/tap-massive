@@ -29,11 +29,14 @@ from tap_massive.benzinga_streams import (
     BenzingaAnalystInsightsStream,
     BenzingaAnalystRatingsStream,
     BenzingaBullsBearsSayStream,
+    BenzingaCallsStream,
     BenzingaConsensusRatingsStream,
     BenzingaCorporateGuidanceStream,
     BenzingaEarningsStream,
     BenzingaFirmDetailsStream,
+    BenzingaLiveTranscriptsStream,
     BenzingaNewsStream,
+    BenzingaTranscriptsStream,
 )
 from tap_massive.crypto_streams import (
     CryptoBars1DayStream,
@@ -908,11 +911,14 @@ class TapMassive(Tap):
             BenzingaAnalystInsightsStream(self),
             BenzingaAnalystRatingsStream(self),
             BenzingaBullsBearsSayStream(self),
+            BenzingaCallsStream(self),
             BenzingaConsensusRatingsStream(self),
             BenzingaCorporateGuidanceStream(self),
             BenzingaEarningsStream(self),
             BenzingaFirmDetailsStream(self),
+            BenzingaLiveTranscriptsStream(self),
             BenzingaNewsStream(self),
+            BenzingaTranscriptsStream(self),
             # TMX streams
             TmxCorporateEventsStream(self),
             # ETF Global streams
