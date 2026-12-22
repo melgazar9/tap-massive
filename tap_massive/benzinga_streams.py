@@ -352,6 +352,9 @@ class BenzingaCallStream(MassiveRestStream):
     replication_key = "last_updated"
     replication_method = "INCREMENTAL"
     is_timestamp_replication_key = True
+    # calls/transcripts can only be sorted by start_time, not last_updated, so the
+    # bookmark must only advance once the whole sync completes.
+    is_sorted = False
 
     _use_cached_tickers_default = False
 
