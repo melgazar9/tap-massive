@@ -2228,8 +2228,8 @@ plugins:
           sort: last_updated.asc
           limit: 5000
 
-      # calls / transcripts only accept sort=start_time (sort=last_updated -> HTTP 400);
-      # the bookmark is still last_updated, advanced once the sync completes.
+      # calls / transcripts: sort must be start_time.asc (the API rejects last_updated).
+      # The stream enforces it and always starts from its bookmark.
       benzinga_calls:
         query_params:
           last_updated__gte: "2025-01-01"
@@ -2262,13 +2262,10 @@ plugins:
           sort: name.asc
           limit: 50000
 
-      # Live transcripts are retained by the API for only 48 hours after a call. The
-      # last_updated__gte key must stay: without it the tap never sends state / start_date
-      # to the API. Its value is only a floor (endpoint launch date); the effective start
-      # is max(state, this, start_date). This endpoint only accepts sort=last_updated.
+      # Rows are kept for only 48 hours after a call, so no historical window is set;
+      # the stream always starts from its bookmark. sort must be last_updated.asc.
       benzinga_live_transcripts:
         query_params:
-          last_updated__gte: "2026-12-18"
           sort: last_updated.asc
           limit: 1000
 

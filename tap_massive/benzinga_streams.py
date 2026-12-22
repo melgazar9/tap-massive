@@ -342,7 +342,7 @@ _CALL_PROPERTIES = (
 )
 
 
-class BenzingaCallStream(MassiveRestStream):
+class BaseBenzingaCallStream(MassiveRestStream):
     """Base for Benzinga call/transcript streams, incremental on last_updated.
 
     last_updated is when Massive received a version of the row; a newer version
@@ -352,19 +352,36 @@ class BenzingaCallStream(MassiveRestStream):
     replication_key = "last_updated"
     replication_method = "INCREMENTAL"
     is_timestamp_replication_key = True
-    # calls/transcripts can only be sorted by start_time, not last_updated, so the
-    # bookmark must only advance once the whole sync completes.
+    # calls/transcripts can only be sorted by start_time, so rows arrive out of
+    # last_updated order. Unsorted, the bookmark moves only when a sync completes and
+    # never past the sync's start (the SDK signpost), so a row updated mid-sync is
+    # read again by the next run.
     is_sorted = False
 
     _use_cached_tickers_default = False
+    # The API rejects sort=last_updated here (HTTP 400): start_time is the only choice.
+    _required_sort = "start_time.asc"
+    # Earliest record per the docs: the last_updated.gte floor when config sets none.
+    _history_start = "2024-07-23"
 
     endpoint = ""
+
+    def parse_config_params(self) -> None:
+        super().parse_config_params()
+        # The client sends the bookmark only through a configured lower bound; with none,
+        # every run would re-read everything. The start stays max(bookmark, floor,
+        # start_date).
+        query_params = self._normalize_cfg_param_keys(self.query_params)
+        lower_bounds = {f"{self.replication_key}.gte", f"{self.replication_key}.gt"}
+        if not lower_bounds & query_params.keys():
+            query_params[f"{self.replication_key}.gte"] = self._history_start
+        self.query_params = query_params
 
     def get_url(self, context: Context = None):
         return f"{self.url_base}/benzinga/v1/{self.endpoint}"
 
 
-class BenzingaCallsStream(BenzingaCallStream):
+class BenzingaCallsStream(BaseBenzingaCallStream):
     """Benzinga Earnings and Conference Calls Stream (latest version per call)."""
 
     name = "benzinga_calls"
@@ -375,12 +392,15 @@ class BenzingaCallsStream(BenzingaCallStream):
     schema = th.PropertiesList(*_CALL_PROPERTIES).to_dict()
 
 
-class BenzingaTranscriptsStream(BenzingaCallStream):
+class BenzingaTranscriptsStream(BaseBenzingaCallStream):
     """Benzinga Earnings Call Transcripts Stream.
 
     Returns the latest transcript per call and transcription mode: when both live and
-    non_live transcripts exist they are separate results. transcription_mode is nullable,
-    so it is coerced to "" to keep the composite primary key non-null.
+    non_live transcripts exist they are separate results. transcription_mode can be
+    null (docs: live, non_live or null), so it is coerced to "" to keep the composite
+    primary key non-null. Null-mode rows are kept, not filtered out, so no transcript
+    is ever dropped; such a row keeps its own key when the same call later returns a
+    live or non_live transcript.
     """
 
     name = "benzinga_transcripts"
@@ -421,17 +441,22 @@ class BenzingaTranscriptsStream(BenzingaCallStream):
         return row
 
 
-class BenzingaLiveTranscriptsStream(BenzingaCallStream):
+class BenzingaLiveTranscriptsStream(BaseBenzingaCallStream):
     """Benzinga Live Earnings Call Transcripts Stream (one row per sentence).
 
-    Rows are retained by the API for 48 hours after the call. Besides sentence rows
-    (status in_progress) the endpoint emits start/end marker rows (started,
-    live_completed) with no sentence; the docs do not state which identity fields are
-    populated on markers, so rows key on a surrogate over the identity fields.
+    Rows are retained by the API for 48 hours after the call. Sentence rows (status
+    in_progress) carry their position in the call (sequence); started and
+    live_completed rows mark the call's start and end and carry no sentence, so
+    sequence, and possibly benzinga_transcript_id (the id of the call's transcript),
+    can be null on them. With more than one identity field nullable, and sequence an
+    integer with no honest null stand-in, rows key on a surrogate over the identity
+    fields. last_updated is left out, so a re-delivered sentence keeps its key.
     """
 
     name = "benzinga_live_transcripts"
     endpoint = "live-transcripts"
+    # This endpoint only accepts sort=last_updated.
+    _required_sort = "last_updated.asc"
 
     primary_keys = ["_surrogate_key"]
 
