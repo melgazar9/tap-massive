@@ -147,6 +147,8 @@ plugins:
 #      - options_exposure_by_strike.*
 #      - options_exposure_by_expiration.*
       - options_admin_messages.*
+      # Opt in with Options Advanced or the Real-time FLEX Trades Business add-on.
+      - options_flex_trades.*
 #      - options_last_trade.*
       - options_contract_snapshot.*
       - options_chain_snapshot.*
@@ -1361,6 +1363,12 @@ plugins:
           limit: 50000
 
       options_admin_messages:
+        query_params:
+          timestamp__gte: "2025-02-18T00:00:00Z"
+          sort: timestamp.asc
+          limit: 50000
+
+      options_flex_trades:
         query_params:
           timestamp__gte: "2025-02-18T00:00:00Z"
           sort: timestamp.asc

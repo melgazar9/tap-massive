@@ -605,14 +605,23 @@ class OptionsUnusualTradesStream(_NanosecondIncrementalMixin, MassiveRestStream)
         return f"{self.url_base}/options/v1/unusual-trades"
 
 
-class OptionsAdminMessagesStream(_NanosecondIncrementalMixin, MassiveRestStream):
-    """Raw OPRA admin messages, incl. FLEX trades (/options/v1/admin-messages).
+ADMIN_SEQUENCE_NUMBER_PROPERTY = th.Property(
+    "sequence_number",
+    th.IntegerType(
+        minimum=0,
+        maximum=9_223_372_036_854_775_807,
+    ),
+)
 
-    Market-wide feed: filter via query_params (exchange, timestamp ranges).
-    ``id`` combines SIP timestamp and sequence number; PK mirrors options_trades.
+
+class _OptionsAdminFeedStream(_NanosecondIncrementalMixin, MassiveRestStream):
+    """Base for market-wide streams derived from the OPRA administrative feed.
+
+    Each record maps 1:1 to an OPRA admin message. ``id`` combines the SIP
+    timestamp and sequence number of that message; PK mirrors options_trades.
+    Subclasses set ``name``, ``schema`` and ``_url_path``.
     """
 
-    name = "options_admin_messages"
     primary_keys = ["exchange", "id"]
     replication_key = "timestamp"
     replication_method = "INCREMENTAL"
@@ -622,24 +631,78 @@ class OptionsAdminMessagesStream(_NanosecondIncrementalMixin, MassiveRestStream)
     _use_cached_tickers_default = False
     _api_expects_unix_timestamp = True
     _unix_timestamp_unit = "ns"
+    _url_path: str
+
+    def get_url(self, context: Context = None) -> str:
+        return f"{self.url_base}{self._url_path}"
+
+
+class OptionsAdminMessagesStream(_OptionsAdminFeedStream):
+    """Raw OPRA admin messages, incl. FLEX trades (/options/v1/admin-messages).
+
+    Market-wide feed: filter via query_params (exchange, timestamp ranges).
+    """
+
+    name = "options_admin_messages"
+    _url_path = "/options/v1/admin-messages"
 
     schema = th.PropertiesList(
         th.Property("exchange", th.IntegerType),
         th.Property("id", th.StringType),
         th.Property("message", th.StringType),
         th.Property("retransmission", th.BooleanType),
-        th.Property(
-            "sequence_number",
-            th.IntegerType(
-                minimum=0,
-                maximum=9_223_372_036_854_775_807,
-            ),
-        ),
+        ADMIN_SEQUENCE_NUMBER_PROPERTY,
         th.Property("timestamp", th.IntegerType),
     ).to_dict()
 
-    def get_url(self, context: Context = None) -> str:
-        return f"{self.url_base}/options/v1/admin-messages"
+
+class OptionsFlexTradesStream(_OptionsAdminFeedStream):
+    """Parsed FLEX option trades from the OPRA admin feed (/options/v1/flex-trades).
+
+    Market-wide feed: filter via query_params (underlying_ticker,
+    underlying_ticker.any_of, timestamp ranges). Package headers, package legs,
+    and after-close ADJ/ADJ% prints are separate records with distinct ``id``
+    values; legs link to their header via ``package_id`` and ADJ prints link to
+    the intraday print via ``adjusts_id``.
+    """
+
+    name = "options_flex_trades"
+    _url_path = "/options/v1/flex-trades"
+
+    schema = th.PropertiesList(
+        th.Property("exchange", th.IntegerType),
+        th.Property("id", th.StringType),
+        th.Property("timestamp", th.IntegerType),
+        ADMIN_SEQUENCE_NUMBER_PROPERTY,
+        th.Property("date", th.DateType),
+        th.Property("record_type", th.StringType),
+        th.Property("message_type", th.StringType),
+        th.Property("message", th.StringType),
+        th.Property("retransmission", th.BooleanType),
+        th.Property("package_id", th.StringType),
+        th.Property("adjusts_id", th.StringType),
+        th.Property("cancels_id", th.StringType),
+        th.Property("leg_count", th.IntegerType),
+        th.Property("leg_number", th.IntegerType),
+        th.Property("standard_leg_count", th.IntegerType),
+        th.Property("equity_leg_count", th.IntegerType),
+        th.Property("underlying_ticker", th.StringType),
+        th.Property("clearing_symbol", th.StringType),
+        th.Property("contract_type", th.StringType),
+        th.Property("exercise_style", th.StringType),
+        th.Property("settlement", th.StringType),
+        th.Property("expiration_date", th.DateType),
+        th.Property("strike_price", th.NumberType),
+        th.Property("dollar_strike_price", th.NumberType),
+        th.Property("price", th.NumberType),
+        th.Property("price_format", th.StringType),
+        th.Property("price_type", th.StringType),
+        th.Property("final_price", th.NumberType),
+        th.Property("size", th.IntegerType),
+        th.Property("delta", th.NumberType),
+        th.Property("reference_price", th.NumberType),
+        th.Property("closing_price", th.NumberType),
+    ).to_dict()
 
 
 class _OptionsDailyAnalyticsStream(MassiveRestStream):
